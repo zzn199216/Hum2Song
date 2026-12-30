@@ -1,0 +1,77 @@
+name: Mirror the unnotarized Apple Silicon preview to a separate package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  preview:
+    if: github.repository == 'zzn199216/Hum2Song' && github.actor == 'zzn199216' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    name: Mac arm64 · unnotarized preview 0.8.5
+    env:
+      FILE: Hum2Song-macOS-arm64-0.8.5-preview.1.zip
+      ARTIFACT: hum2song-macos-arm64-preview
+      VERSION: '0.8.5-preview.1'
+      SHA256: 'ea2182e14c3fcf64514e69428fbeb5f1d49b1797615ea4238d397a7bb87a36d5'
+      REPO: https://maven.pkg.github.com/zzn199216/Hum2Song
+    steps:
+      - name: Check the published prerelease and its archive without running it
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' -fsS --retry 3 \
+            'https://api.github.com/repos/zzn199216/Hum2Song/releases/tags/macos-0.8.5-preview.1' > release.json
+          jq -e --arg name "$FILE" --arg hash "sha256:$SHA256" \
+            '.prerelease and (.draft | not) and (.assets | any(.name == $name and .digest == $hash))' release.json
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            "https://github.com/zzn199216/Hum2Song/releases/download/macos-0.8.5-preview.1/$FILE" -o "$FILE"
+          printf '%s  %s\n' "$SHA256" "$FILE" | sha256sum -c -
+          unzip -tq "$FILE"
+          cat > package.pom <<XML
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>io.github.zzn199216</groupId>
+            <artifactId>$ARTIFACT</artifactId>
+            <version>$VERSION</version>
+            <packaging>zip</packaging>
+            <name>Hum2Song for Mac - Apple Silicon PREVIEW - NOT NOTARIZED</name>
+            <description>Apple Silicon only, macOS 13 or later. Preview with an ad hoc signature, no Apple notarization. May be blocked by macOS. See the release notes before opening.</description>
+            <url>https://github.com/zzn199216/Hum2Song/releases/tag/macos-0.8.5-preview.1</url>
+          </project>
+          XML
+      - name: Publish to GitHub Packages and compare the downloaded copy
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$REPO/io/github/zzn199216/$ARTIFACT/$VERSION/$ARTIFACT-$VERSION"
+          fetch() {
+            printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GITHUB_TOKEN" |
+              curl -K - --proto '=https' --proto-redir '=https' -sSL --retry 3 -o "$2" -w '%{http_code}' "$1"
+          }
+          status=$(fetch "$base.zip" copy.zip)
+          if [[ "$status" == 404 ]]; then
+            cat > settings.xml <<'XML'
+          <settings>
+            <servers>
+              <server>
+                <id>github</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          XML
+            mvn -B -ntp -s settings.xml org.apache.maven.plugins:maven-deploy-plugin:3.1.3:deploy-file \
+              -DrepositoryId=github -Durl="$REPO" -DpomFile=package.pom -Dfile="$FILE" -Dpackaging=zip
+            status=$(fetch "$base.zip" copy.zip)
+          fi
+          [[ "$status" == 200 ]] || { echo "Package retrieval returned HTTP $status"; exit 1; }
+          printf '%s  %s\n' "$SHA256" copy.zip | sha256sum -c -
+          cmp "$FILE" copy.zip
+          [[ "$(fetch "$base.pom" copy.pom)" == 200 ]]
+          cmp package.pom copy.pom
+          echo "Verified io.github.zzn199216:$ARTIFACT:$VERSION ($SHA256)"
