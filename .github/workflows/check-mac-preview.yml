@@ -21,8 +21,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api repos/$GH_REPO/releases/504196170 --jq '[.tag_name,.draft,.prerelease] | @tsv')" = "$(printf '%s\ttrue\ttrue' "$PREVIEW")"
-          gh api -H 'Accept: application/octet-stream' repos/$GH_REPO/releases/assets/972729219 > input.zip
-          echo "cbb649fa80c91e2a8c63a7db05daa43a94867f2a587057e7d587ba47359513ea  input.zip" | shasum -a 256 -c -
+          gh api -H 'Accept: application/octet-stream' repos/$GH_REPO/releases/assets/972835191 > input.zip
+          echo "5ed1a416039155f36362d80887a99a2a594961c45e1c1ec35421269ff3194f09  input.zip" | shasum -a 256 -c -
       - name: Verify the encoder, sign ad hoc and reopen the ZIP
         shell: bash
         run: |
