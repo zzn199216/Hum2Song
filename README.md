@@ -84,11 +84,11 @@ shasum -a 256 Hum2Song-macOS-arm64-0.8.5-preview.1.zip
 </details>
 
 <details>
-<summary>GitHub Packages for Windows deployment</summary>
+<summary>GitHub Packages for deployment</summary>
 
-[English package](https://github.com/zzn199216/Hum2Song/packages/3504559) · [Chinese package](https://github.com/zzn199216/Hum2Song/packages/3504558)
+[Windows · English](https://github.com/zzn199216/Hum2Song/packages/3504559) · [Windows · Chinese](https://github.com/zzn199216/Hum2Song/packages/3504558) · [Mac preview · not notarized](https://github.com/zzn199216/Hum2Song/packages/3504678)
 
-Each package contains a portable ZIP and an installer under the `setup` classifier. The [Maven registry requires authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry). The direct downloads above require no GitHub account.
+Each Windows package contains a portable ZIP and an installer under the `setup` classifier. The Mac preview contains the ZIP only. The [Maven registry requires authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry). The direct downloads above require no GitHub account.
 
 </details>
 

@@ -84,11 +84,11 @@ shasum -a 256 Hum2Song-macOS-arm64-0.8.5-preview.1.zip
 </details>
 
 <details>
-<summary>通过 GitHub Packages 批量部署 Windows 版</summary>
+<summary>通过 GitHub Packages 批量部署</summary>
 
-[中文版软件包](https://github.com/zzn199216/Hum2Song/packages/3504558) · [英文版软件包](https://github.com/zzn199216/Hum2Song/packages/3504559)
+[Windows 中文版](https://github.com/zzn199216/Hum2Song/packages/3504558) · [Windows 英文版](https://github.com/zzn199216/Hum2Song/packages/3504559) · [Mac 预览版（未公证）](https://github.com/zzn199216/Hum2Song/packages/3504678)
 
-主文件是免安装 ZIP，安装程序的分类标识为 `setup`。通过 [Maven 仓库](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) 获取文件需要身份验证。个人使用直接点上方下载链接，无需登录 GitHub。
+Windows 的主文件是免安装 ZIP，安装程序的分类标识为 `setup`。Mac 预览版仅提供 ZIP。通过 [Maven 仓库](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) 获取文件需要身份验证。个人使用直接点上方下载链接，无需登录 GitHub。
 
 </details>
 
