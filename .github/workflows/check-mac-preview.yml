@@ -1,0 +1,159 @@
+name: Check the Apple Silicon preview
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  preview:
+    if: github.repository == 'zzn199216/Hum2Song' && github.actor == 'zzn199216' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 11
+    permissions:
+      contents: write
+    env:
+      OUTPUT: Hum2Song-macOS-arm64-0.8.5-preview.1.zip
+      PREVIEW: macos-0.8.5-preview.1
+      GH_REPO: zzn199216/Hum2Song
+    steps:
+      - name: Fetch only the pre-screened app from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/releases/504196170 --jq '[.tag_name,.draft,.prerelease] | @tsv')" = "$(printf '%s\ttrue\ttrue' "$PREVIEW")"
+          gh api -H 'Accept: application/octet-stream' repos/$GH_REPO/releases/assets/972729219 > input.zip
+          echo "cbb649fa80c91e2a8c63a7db05daa43a94867f2a587057e7d587ba47359513ea  input.zip" | shasum -a 256 -c -
+      - name: Verify the encoder, sign ad hoc and reopen the ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          echo "macOS $(sw_vers -productVersion) · Apple Silicon"
+          test -f input.zip
+          ditto -x -k input.zip original
+          app="original/Hum2Song.app"
+          bin="$app/Contents/MacOS/hum2song-desktop"
+          lib="$app/Contents/Resources/macos/libsndfile_arm64.dylib"
+          test "$(lipo -archs "$bin")" = arm64
+          test "$(lipo -archs "$lib")" = arm64
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.hum2song.desktop
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 0.8.5
+          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 13.0
+          echo "1d8e251728f5b6c1f028b7d6cfbf7e61b9a975167ff7de34d527d0653c6019bc  $lib" | shasum -a 256 -c -
+          codesign --verify --strict --verbose=2 "$lib"
+          codesign -d --entitlements - "$app" > input.plist
+          /usr/bin/python3 -I -B -c 'import plistlib;assert plistlib.load(open("input.plist","rb"))=={"com.apple.security.device.audio-input":True}'
+          codesign --force --sign - --timestamp=none --entitlements input.plist "$app"
+          codesign --verify --strict --deep --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep '^Signature=adhoc$'
+          ditto -c -k --norsrc --noextattr --keepParent "$app" "$OUTPUT"
+          ditto -x -k "$OUTPUT" tested
+          app="tested/Hum2Song.app"
+          codesign --verify --strict --deep --verbose=2 "$app"
+          codesign --verify --strict "$app/Contents/Resources/macos/libsndfile_arm64.dylib"
+          codesign -d --entitlements - "$app" > signed.plist
+          /usr/bin/python3 -I -B -c 'import plistlib;assert plistlib.load(open("signed.plist","rb"))=={"com.apple.security.device.audio-input":True}'
+          shasum -a 256 "$OUTPUT"
+      - name: Check Core ML, audio codecs and WebKit in a fresh local profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PY'
+          import array, ctypes as c, json, math, os, subprocess as sp, time, wave
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          app=Path('tested/Hum2Song.app').resolve()
+          res=app/'Contents/Resources'
+          exe=app/'Contents/MacOS/hum2song-desktop'
+          def check_audio(folder):
+              rate=48000
+              expected=[57,60,64,69,72,76]
+              def write_wav(path,samples):
+                  with wave.open(str(path),'wb')as w:
+                      w.setparams((1,2,rate,0,'NONE','not compressed'))
+                      w.writeframes(samples.tobytes())
+              silence=array.array('h',[0])*(rate//4)
+              pcm=silence[:]
+              for key in expected:
+                  f=440*2**((key-69)/12)
+                  for n in range(rate):
+                      p=2*math.pi*n*f/rate
+                      edge=min(1.,n/800,(rate-n)/800)
+                      pcm.append(round(32767*edge*(.24*math.sin(p)+.055*math.sin(2*p))))
+                  pcm.extend(silence)
+              wav=folder/'exercise.wav'
+              quiet=folder/'silence.wav'
+              write_wav(wav,pcm)
+              write_wav(quiet,silence*8)
+              queries=[dict(id=key,kind='transcribe',input=str(path),params={'transcriptionTarget':'vocal_humming'}) for key,path in [('exercise',wav),('silence',quiet)]]
+              worker=sp.run([str(exe),'--mac-transcribe'],cwd=res,input=''.join(json.dumps(row)+'\n'for row in queries),text=True,capture_output=True,timeout=125,check=True)
+              replies=[json.loads(row)for row in worker.stdout.splitlines()if row.lstrip().startswith('{')]
+              for key,truth in [('exercise',expected),('silence',[])]:
+                  report=next(r for r in replies if r.get('id')==key and 'ok'in r)
+                  assert report['ok'] and report['engine']=='coreml-basic-pitch'
+                  notes=[v['pitch'] for v in report['score']['tracks'][0]['notes']]
+                  print('Core ML',key,notes,flush=True)
+                  assert notes==truth
+              lib=c.CDLL(str(res/'macos/libsndfile_arm64.dylib'))
+              class Info(c.Structure):
+                  _fields_=[('frames',c.c_int64)]+[(name,c.c_int)for name in ('samplerate','channels','format','sections','seekable')]
+              lib.sf_open.argtypes=[c.c_char_p,c.c_int,c.POINTER(Info)]
+              lib.sf_open.restype=c.c_void_p
+              lib.sf_writef_short.argtypes=[c.c_void_p,c.POINTER(c.c_short),c.c_int64]
+              lib.sf_writef_short.restype=c.c_int64
+              lib.sf_close.argtypes=[c.c_void_p]
+              lib.sf_close.restype=c.c_int
+              data=(c.c_short*len(pcm)).from_buffer(pcm)
+              for fmt,name in [(0x230082,'mp3'),(0x10002,'wav')]:
+                  path=folder/('encoded.'+name)
+                  opt=Info(0,rate,1,fmt,0,0)
+                  handle=lib.sf_open(os.fsencode(path),0x20,c.byref(opt))
+                  assert handle
+                  try:
+                      assert lib.sf_writef_short(handle,data,len(pcm))==len(pcm)
+                  finally:
+                      assert lib.sf_close(handle)==0
+                  assert path.stat().st_size>10240
+                  sp.run(['/usr/bin/afinfo',str(path)],capture_output=True,check=True)
+                  out=folder/('decoded-'+name+'.wav')
+                  sp.run(['/usr/bin/afconvert','-f','WAVE','-d','LEI16',str(path),str(out)],capture_output=True,check=True)
+                  with wave.open(str(out),'rb')as audio:
+                      duration=audio.getnframes()/audio.getframerate()
+                      assert abs(duration-len(pcm)/rate)<0.2
+                      assert max(array.array('h',audio.readframes(audio.getnframes())))>2000
+                  print('Bundled encoder verified by macOS',name,path.stat().st_size,flush=True)
+          def check_web(folder):
+              projects=folder/'projects'
+              projects.mkdir(exist_ok=True)
+              env=dict(os.environ,H2S_DESKTOP_DATA_DIR=str(projects))
+              report=projects/'native-webview-report.json'
+              for attempt in ('cold start','reopen'):
+                  if report.exists():report.unlink()
+                  proc=sp.Popen([str(exe),'--desktop-smoke','--desktop-background-qa'],cwd=folder,env=env,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+                  try:
+                      limit=time.monotonic()+75
+                      while not report.is_file() and time.monotonic()<limit and proc.poll() is None:
+                          time.sleep(0.25)
+                      assert report.exists(),('missing startup report',attempt,proc.poll())
+                      res=json.loads(report.read_bytes())
+                      print('App',attempt,{k:res.get(k)for k in ('native','studioReady','projectDocV2','horizontalOverflow','viewport')},flush=True)
+                      assert res['native'] and res['studioReady'] and res['projectDocV2']
+                  finally:
+                      if proc.poll() is None: proc.terminate()
+                      try: proc.wait(timeout=6)
+                      except sp.TimeoutExpired:
+                          proc.kill()
+                          proc.wait(timeout=4)
+          with TemporaryDirectory()as tmp:
+              check_audio(Path(tmp))
+              check_web(Path(tmp))
+          PY
+      - name: Return the checked ZIP to its draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/releases/504196170 --jq '[.tag_name,.draft,.prerelease] | @tsv')" = "$(printf '%s\ttrue\ttrue' "$PREVIEW")"
+          test -f "$OUTPUT" && test ! -L "$OUTPUT"
+          gh release upload "$PREVIEW" "$OUTPUT" --repo "$GH_REPO"
