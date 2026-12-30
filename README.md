@@ -38,3 +38,9 @@ Get-FileHash -Algorithm SHA256 .\Hum2Song-Setup-en-x64.exe
 ```
 
 This repository distributes Windows builds and user guides. GitHub's **Code** and **Source code** archives contain the distribution files and documentation only. Use the download table above for the app.
+
+## For deployment tools
+
+[English package](https://github.com/zzn199216/Hum2Song/packages/3504559) · [Chinese package](https://github.com/zzn199216/Hum2Song/packages/3504558)
+
+GitHub Packages hosts each portable ZIP and the installer under the `setup` classifier. The [Maven registry requires authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry). For a direct download without signing in, use the table above.

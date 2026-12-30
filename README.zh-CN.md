@@ -38,3 +38,9 @@ Get-FileHash -Algorithm SHA256 .\Hum2Song-Setup-zh-CN-x64.exe
 ```
 
 这个仓库提供 Windows 软件和使用说明。GitHub 的「Code」和「Source code」压缩包只含分发资料，下载软件请用上方表格。
+
+## 批量部署
+
+[中文版软件包](https://github.com/zzn199216/Hum2Song/packages/3504558) · [英文版软件包](https://github.com/zzn199216/Hum2Song/packages/3504559)
+
+GitHub Packages 中的主文件是免安装 ZIP，安装程序的分类标识为 `setup`。通过 [Maven 仓库](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) 获取文件需要身份验证。个人使用直接点上方下载表格，无需登录。
