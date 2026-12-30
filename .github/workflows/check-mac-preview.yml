@@ -41,7 +41,7 @@ jobs:
           test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 13.0
           echo "1d8e251728f5b6c1f028b7d6cfbf7e61b9a975167ff7de34d527d0653c6019bc  $lib" | shasum -a 256 -c -
           codesign --verify --strict --verbose=2 "$lib"
-          codesign -d --entitlements - "$app" > input.plist
+          codesign --display --entitlements - --xml "$app" | plutil -convert xml1 -o - - > input.plist
           /usr/bin/python3 -I -B -c 'import plistlib;assert plistlib.load(open("input.plist","rb"))=={"com.apple.security.device.audio-input":True}'
           codesign --force --sign - --timestamp=none --entitlements input.plist "$app"
           codesign --verify --strict --deep --verbose=2 "$app"
@@ -51,7 +51,7 @@ jobs:
           app="tested/Hum2Song.app"
           codesign --verify --strict --deep --verbose=2 "$app"
           codesign --verify --strict "$app/Contents/Resources/macos/libsndfile_arm64.dylib"
-          codesign -d --entitlements - "$app" > signed.plist
+          codesign --display --entitlements - --xml "$app" | plutil -convert xml1 -o - - > signed.plist
           /usr/bin/python3 -I -B -c 'import plistlib;assert plistlib.load(open("signed.plist","rb"))=={"com.apple.security.device.audio-input":True}'
           shasum -a 256 "$OUTPUT"
       - name: Check Core ML, audio codecs and WebKit in a fresh local profile
@@ -145,8 +145,8 @@ jobs:
                           proc.kill()
                           proc.wait(timeout=4)
           with TemporaryDirectory()as tmp:
-              check_audio(Path(tmp))
-              check_web(Path(tmp))
+              try: check_audio(Path(tmp))
+              finally: check_web(Path(tmp))
           PY
       - name: Return the checked ZIP to its draft
         env:
