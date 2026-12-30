@@ -1,0 +1,101 @@
+name: Publish the verified Windows packages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.repository == 'zzn199216/Hum2Song' && github.actor == 'zzn199216' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: English
+            artifact: hum2song-windows-en-x64
+            version: '0.8.6'
+            setup: Hum2Song-Setup-en-x64.exe
+            setuphash: '31723554325e78116624182f96059be719c1e7f00aac0771993bdd21e5db198f'
+            file: Hum2Song-Portable-en-x64.zip
+            sha256: '17900d358cb5d39431ab2a1138ec255583208a44456c3aefe13358b607b65a71'
+          - edition: Chinese
+            artifact: hum2song-windows-zh-cn-x64
+            version: '0.8.5'
+            setup: Hum2Song-Setup-zh-CN-x64.exe
+            setuphash: '7d9e79b01e163169e722d45904529b9843b1dc51f0f50dd2c8e8a7d242e473d7'
+            file: Hum2Song-Portable-zh-CN-x64.zip
+            sha256: '216d45b340ed7af3614ea244e7a5629dc7f8b0e88aed82317fb72fd5d8dbef0a'
+    name: Windows x64 · ${{ matrix.edition }} ${{ matrix.version }}
+    env:
+      FILE: ${{ matrix.file }}
+      SETUP: ${{ matrix.setup }}
+      SETUP_HASH: ${{ matrix.setuphash }}
+      EDITION: ${{ matrix.edition }}
+      ARTIFACT: ${{ matrix.artifact }}
+      VERSION: ${{ matrix.version }}
+      SHA256: ${{ matrix.sha256 }}
+      REPO: https://maven.pkg.github.com/zzn199216/Hum2Song
+    steps:
+      - name: Verify both public downloads without running them
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            "https://github.com/zzn199216/Hum2Song/releases/download/windows-2026-12-30/$FILE" -o "$FILE"
+          printf '%s  %s\n' "$SHA256" "$FILE" | sha256sum -c -
+          unzip -tq "$FILE"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            "https://github.com/zzn199216/Hum2Song/releases/download/windows-2026-12-30/$SETUP" -o "$SETUP"
+          printf '%s  %s\n' "$SETUP_HASH" "$SETUP" | sha256sum -c -
+          cat > package.pom <<XML
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>io.github.zzn199216</groupId>
+            <artifactId>$ARTIFACT</artifactId>
+            <version>$VERSION</version>
+            <packaging>zip</packaging>
+            <name>Hum2Song for Windows x64 - $EDITION</name>
+            <description>Official portable ZIP and optional setup executable. For direct downloads and installation instructions, see the Hum2Song GitHub release.</description>
+            <url>https://github.com/zzn199216/Hum2Song/releases/latest</url>
+          </project>
+          XML
+      - name: Publish to GitHub Packages and verify both files
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$REPO/io/github/zzn199216/$ARTIFACT/$VERSION/$ARTIFACT-$VERSION"
+          fetch() {
+            printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GITHUB_TOKEN" |
+              curl -K - --proto '=https' --proto-redir '=https' -sSL --retry 3 -o "$2" -w '%{http_code}' "$1"
+          }
+          status=$(fetch "$base.zip" copy.zip)
+          if [[ "$status" == 404 ]]; then
+            cat > settings.xml <<'XML'
+          <settings>
+            <servers>
+              <server>
+                <id>github</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          XML
+            mvn -B -ntp -s settings.xml org.apache.maven.plugins:maven-deploy-plugin:3.1.3:deploy-file \
+              -DrepositoryId=github -Durl="$REPO" -DpomFile=package.pom -Dfile="$FILE" -Dpackaging=zip \
+              -Dfiles="$SETUP" -Dclassifiers=setup -Dtypes=exe
+            status=$(fetch "$base.zip" copy.zip)
+          fi
+          [[ "$status" == 200 ]] || { echo "Package retrieval returned HTTP $status"; exit 1; }
+          printf '%s  %s\n' "$SHA256" copy.zip | sha256sum -c -
+          cmp "$FILE" copy.zip
+          [[ "$(fetch "$base.pom" copy.pom)" == 200 ]]
+          cmp package.pom copy.pom
+          [[ "$(fetch "$base-setup.exe" copy.exe)" == 200 ]]
+          printf '%s  %s\n' "$SETUP_HASH" copy.exe | sha256sum -c -
+          cmp "$SETUP" copy.exe
+          echo "Verified io.github.zzn199216:$ARTIFACT:$VERSION ($SHA256)"
